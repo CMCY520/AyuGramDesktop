@@ -514,6 +514,11 @@ void AyuSettings::validate() {
 		_translationProvider = defaults._translationProvider.current();
 		modified = true;
 	}
+	if ((_translationProvider.current() == TranslationProvider::Telegram)
+		|| (_translationProvider.current() == TranslationProvider::Yandex)) {
+		_translationProvider = TranslationProvider::IndexTranslate;
+		modified = true;
+	}
 
 	validateRange(_messageBubbleRadius, 0, 16, defaults._messageBubbleRadius);
 	validateRange(_wideMultiplier, 0.5, 4.0, defaults._wideMultiplier);
@@ -1020,7 +1025,11 @@ void AyuSettings::setRoundConfirmation(bool val) {
 void AyuSettings::setTranslationProvider(TranslationProvider val) {
 	if ((val == TranslationProvider::Native)
 		&& !Platform::IsTranslateProviderAvailable()) {
-		val = TranslationProvider::Telegram;
+		val = TranslationProvider::IndexTranslate;
+	}
+	if ((val == TranslationProvider::Telegram)
+		|| (val == TranslationProvider::Yandex)) {
+		val = TranslationProvider::IndexTranslate;
 	}
 	if (_translationProvider.current() == val) return;
 	_translationProvider = val;
@@ -1066,6 +1075,12 @@ void AyuSettings::setStreamerMode(bool val) {
 	if (_streamerMode.current() == val) return;
 	_streamerMode = val;
 	AyuFeatures::StreamerMode::apply(val);
+	save();
+}
+
+void AyuSettings::setAccelerateFileDownloads(bool val) {
+	if (_accelerateFileDownloads.current() == val) return;
+	_accelerateFileDownloads = val;
 	save();
 }
 
@@ -1165,6 +1180,7 @@ void to_json(nlohmann::json &j, const AyuSettings &s) {
 		{"avatarCorners", s._avatarCorners.current()},
 		{"singleCornerRadius", s._singleCornerRadius.current()},
 		{"streamerMode", s._streamerMode.current()},
+		{"accelerateFileDownloads", s._accelerateFileDownloads.current()},
 		{"messageShotSettings", s._messageShotSettings}
 	};
 }
@@ -1269,6 +1285,7 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._avatarCorners = j.value("avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = j.value("singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = j.value("streamerMode", defaults._streamerMode.current());
+	s._accelerateFileDownloads = j.value("accelerateFileDownloads", defaults._accelerateFileDownloads.current());
 
 	if (j.contains("messageShotSettings") && j["messageShotSettings"].is_object()) {
 		j["messageShotSettings"].get_to(s._messageShotSettings);

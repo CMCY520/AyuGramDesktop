@@ -16,6 +16,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/openssl_help.h"
 
+// AyuGram includes
+#include "ayu/ayu_settings.h"
+
+
 namespace Storage {
 namespace {
 
@@ -24,6 +28,11 @@ constexpr auto kStartWaitedInSession = 4 * kDownloadPartSize;
 constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
 constexpr auto kStartSessionsCount = 1;
 constexpr auto kMaxSessionsCount = 8;
+
+// AyuGram: raised from 8 to 32 sessions and from 16 to 64 parts
+// (8192 parts * 128 KB = 36 MB window per DC) to saturate fast links.
+constexpr auto kBoostedMaxSessionsCount = 32;
+constexpr auto kBoostedMaxWaitedInSession = 64 * kDownloadPartSize;
 constexpr auto kMaxTrackedSessionRemoves = 64;
 constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
 constexpr auto kRetryAddSessionSuccesses = 3;
@@ -37,6 +46,22 @@ constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 // kRetryAddSessionTimeout * max(removesCount, kMaxTrackedSessionRemoves)
 // and for successes in all remaining sessions:
 // kRetryAddSessionSuccesses * max(removesCount, kMaxTrackedSessionRemoves)
+
+[[nodiscard]] bool BoostedDownloads() {
+	return AyuSettings::getInstance().accelerateFileDownloads();
+}
+
+[[nodiscard]] int MaxWaitedInSession() {
+	return BoostedDownloads()
+		? kBoostedMaxWaitedInSession
+		: kMaxWaitedInSession;
+}
+
+[[nodiscard]] int MaxSessionsCount() {
+	return BoostedDownloads()
+		? kBoostedMaxSessionsCount
+		: kMaxSessionsCount;
+}
 
 } // namespace
 
@@ -181,10 +206,14 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 	const auto &balanceData = _balanceData[dcId];
 	const auto &sessions = balanceData.sessions;
 	const auto bestIndex = [&] {
-		const auto proj = [](const DcSessionBalanceData &data) {
+		if (sessions.empty()) {
+			return -1;
+		}
+		const auto ceil = MaxWaitedInSession();
+		const auto proj = [ceil](const DcSessionBalanceData &data) {
 			return (data.requested < data.maxWaitedAmount)
 				? data.requested
-				: kMaxWaitedInSession;
+				: ceil;
 		};
 		const auto j = ranges::min_element(sessions, ranges::less(), proj);
 		return (j->requested + kDownloadPartSize <= j->maxWaitedAmount)
@@ -260,10 +289,10 @@ void DownloadManagerMtproto::requestSucceeded(
 		return;
 	}
 	if (amountAtRequestStart == data.maxWaitedAmount
-		&& data.maxWaitedAmount < kMaxWaitedInSession) {
+		&& data.maxWaitedAmount < MaxWaitedInSession()) {
 		data.maxWaitedAmount = std::min(
 			data.maxWaitedAmount + kDownloadPartSize,
-			kMaxWaitedInSession);
+			MaxWaitedInSession());
 		DEBUG_LOG(("Download (%1,%2) increased max waited amount %3."
 			).arg(dcId
 			).arg(index
@@ -283,11 +312,13 @@ void DownloadManagerMtproto::requestSucceeded(
 	if (dc.timeouts > 0) {
 		--dc.timeouts;
 		return;
-	} else if (dc.sessions.size() == kMaxSessionsCount) {
+	} else if (dc.sessions.size() == MaxSessionsCount()) {
 		return;
 	}
 	const auto now = crl::now();
-	const auto delay = (dc.sessionRemoveTimes + 1) * kRetryAddSessionTimeout;
+	const auto delay = BoostedDownloads()
+		? crl::time(1000)
+		: (dc.sessionRemoveTimes + 1) * kRetryAddSessionTimeout;
 	if (dc.lastSessionRemove && now < dc.lastSessionRemove + delay) {
 		return;
 	}
@@ -350,9 +381,10 @@ void DownloadManagerMtproto::removeSession(MTP::DcId dcId) {
 	auto &session = dc.sessions.back();
 
 	// Make sure we don't send anything to that session while redirecting.
-	session.requested += kMaxWaitedInSession * kMaxSessionsCount;
+	const auto parked = MaxWaitedInSession() * MaxSessionsCount();
+	session.requested += parked;
 	queue.removeSession(index);
-	Assert(session.requested == kMaxWaitedInSession * kMaxSessionsCount);
+	Assert(session.requested == parked);
 
 	dc.sessions.pop_back();
 	api().instance().killSession(MTP::downloadDcId(dcId, index));

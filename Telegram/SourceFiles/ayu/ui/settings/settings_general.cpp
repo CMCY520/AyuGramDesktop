@@ -39,10 +39,8 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	auto *settings = &AyuSettings::getInstance();
 
 	const auto options = std::vector{
-		std::pair(TranslationProvider::Telegram, QString("Telegram")),
-		std::pair(TranslationProvider::Google, QString("Google")),
-		std::pair(TranslationProvider::Yandex, QString("Yandex")),
 		std::pair(TranslationProvider::IndexTranslate, QString("Index-Translate")),
+		std::pair(TranslationProvider::Google, QString("Google")),
 	};
 	const auto nativeAvailable = Platform::IsTranslateProviderAvailable();
 	auto availableOptions = options;
@@ -114,6 +112,13 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	if (button) {
 		ayu.addBetaBadge(button);
 	}
+
+	ayu.addSettingToggle({
+		.id = u"ayu/accelerateFileDownloads"_q,
+		.title = tr::ayu_AccelerateFileDownloads(),
+		.getter = &AyuSettings::accelerateFileDownloads,
+		.setter = &AyuSettings::setAccelerateFileDownloads,
+	});
 }
 
 void BuildShowPeerId(SectionBuilder &builder) {

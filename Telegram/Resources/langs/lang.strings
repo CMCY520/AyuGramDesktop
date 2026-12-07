@@ -8843,6 +8843,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_DisableAds" = "Disable Ads";
 "ayu_DisableStories" = "Disable Stories";
 "ayu_DisableOpenLinkWarning" = "Disable Open Link Warning";
+"ayu_AccelerateFileDownloads" = "Accelerate File Downloads";
+"ayu_AccelerateFileDownloadsInfo" = "Uses more parallel connections per data center. Speeds up large downloads but may trigger server-side flood limits on slow links.";
 "ayu_DisableCustomBackgrounds" = "Disable Custom Backgrounds";
 "ayu_HidePremiumStatuses" = "Hide Premium Statuses";
 "ayu_SmoothScroll" = "Smooth Scroll";
