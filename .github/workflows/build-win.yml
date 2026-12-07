@@ -1,0 +1,88 @@
+name: Build Windows x64
+
+on:
+  push:
+    branches: [ index-translate ]
+    paths-ignore:
+      - '*.md'
+      - '.github/demos/**'
+  workflow_dispatch:
+
+concurrency:
+  group: build-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up build directory layout
+        shell: cmd
+        run: |
+          mkdir D:\TBuild
+          mklink /J D:\TBuild\tdesktop "%GITHUB_WORKSPACE%"
+          mkdir D:\TBuild\ThirdParty
+          mkdir "D:\TBuild\Libraries\win64"
+
+      - name: Cache prebuilt dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            D:\TBuild\Libraries
+            D:\TBuild\ThirdParty
+          key: ayugram-libs-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          restore-keys: |
+            ayugram-libs-${{ runner.os }}-
+
+      - name: Download and build dependencies
+        shell: cmd
+        working-directory: D:\TBuild\tdesktop\Telegram\build\prepare
+        env:
+          Platform: x64
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python prepare.py
+
+      - name: Configure
+        shell: cmd
+        working-directory: D:\TBuild\tdesktop\Telegram
+        env:
+          Platform: x64
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          configure.bat x64 -D TDESKTOP_API_ID=2040 -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
+
+      - name: Build (Release)
+        shell: cmd
+        working-directory: D:\TBuild\tdesktop
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake --build out --config Release --target Telegram -- /m
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          $src = "D:\TBuild\tdesktop\out\Release"
+          $dst = "$env:RUNNER_TEMP\AyuGram"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Get-ChildItem $src -File | Where-Object { $_.Extension -notin '.pdb', '.ilk', '.exp', '.lib' } | Copy-Item -Destination $dst
+          Copy-Item "$src\*-*.dll" $dst -ErrorAction SilentlyContinue
+          if (Test-Path "$src\tdata") { Copy-Item "$src\tdata" $dst -Recurse }
+          Remove-Item "$dst\Updater.pdb" -ErrorAction SilentlyContinue
+          Get-ChildItem $dst | Select-Object Name, Length | Format-Table -AutoSize
+          Compress-Archive -Path "$dst\*" -DestinationPath "$env:RUNNER_TEMP\AyuGram-win64.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-win64
+          path: ${{ runner.temp }}\AyuGram-win64.zip
+          retention-days: 90

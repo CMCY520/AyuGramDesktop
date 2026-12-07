@@ -42,6 +42,7 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 		std::pair(TranslationProvider::Telegram, QString("Telegram")),
 		std::pair(TranslationProvider::Google, QString("Google")),
 		std::pair(TranslationProvider::Yandex, QString("Yandex")),
+		std::pair(TranslationProvider::IndexTranslate, QString("Index-Translate")),
 	};
 	const auto nativeAvailable = Platform::IsTranslateProviderAvailable();
 	auto availableOptions = options;
