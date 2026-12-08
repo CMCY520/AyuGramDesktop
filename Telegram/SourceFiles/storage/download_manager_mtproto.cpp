@@ -205,10 +205,7 @@ void DownloadManagerMtproto::checkSendNextAfterSuccess(MTP::DcId dcId) {
 bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 	const auto &balanceData = _balanceData[dcId];
 	const auto &sessions = balanceData.sessions;
-	const auto bestIndex = [&]() -> int {
-		if (sessions.empty()) {
-			return -1;
-		}
+	const auto bestIndex = [&] {
 		const auto ceil = MaxWaitedInSession();
 		const auto proj = [ceil](const DcSessionBalanceData &data) {
 			return (data.requested < data.maxWaitedAmount)
@@ -217,7 +214,7 @@ bool DownloadManagerMtproto::trySendNextPart(MTP::DcId dcId, Queue &queue) {
 		};
 		const auto j = ranges::min_element(sessions, ranges::less(), proj);
 		return (j->requested + kDownloadPartSize <= j->maxWaitedAmount)
-			? int(j - begin(sessions))
+			? (j - begin(sessions))
 			: -1;
 	}();
 	if (bestIndex < 0) {

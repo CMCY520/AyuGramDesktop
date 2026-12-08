@@ -63,7 +63,10 @@ QString languageName(const QString &code) {
 		{QStringLiteral("sk"), QStringLiteral("斯洛伐克语")},
 		{QStringLiteral("bg"), QStringLiteral("保加利亚语")},
 	};
-	const auto i = ranges::find(names, code, &std::pair<QString, QString>::first);
+	const auto i = ranges::find(
+		names,
+		code,
+		&std::pair<QString, QString>::first);
 	return (i != end(names)) ? i->second : QString();
 }
 
