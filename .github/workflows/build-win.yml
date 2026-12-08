@@ -66,6 +66,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
           "{0:N2} GB" -f ((Get-Item D:\TBuild\deps.tar.zst).Length / 1GB)
 
+      - name: Upload dependency archive
+        if: steps.deps-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: D:\TBuild\deps.tar.zst
+          key: ayugram-deps-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+
       - name: Configure
         shell: cmd
         working-directory: D:\TBuild\tdesktop\Telegram
