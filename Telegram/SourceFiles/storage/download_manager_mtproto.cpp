@@ -17,7 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/openssl_help.h"
 
 // AyuGram includes
-#include "ayu/ayu_settings.h"
+#include "ayu/features/downloads/ayu_download_settings.h"
 
 
 namespace Storage {
@@ -48,7 +48,7 @@ constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 // kRetryAddSessionSuccesses * max(removesCount, kMaxTrackedSessionRemoves)
 
 [[nodiscard]] bool BoostedDownloads() {
-	return AyuSettings::getInstance().accelerateFileDownloads();
+	return Ayu::Downloads::AccelerateEnabled();
 }
 
 [[nodiscard]] int MaxWaitedInSession() {

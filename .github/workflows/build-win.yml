@@ -32,15 +32,22 @@ jobs:
           mkdir D:\TBuild\ThirdParty
           mkdir "D:\TBuild\Libraries\win64"
 
-      - name: Cache prebuilt dependencies
-        uses: actions/cache@v4
+      - name: Restore dependency archive
+        id: deps-restore
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            D:\TBuild\Libraries
-            D:\TBuild\ThirdParty
-          key: ayugram-libs-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          path: D:\TBuild\deps.tar.zst
+          key: ayugram-deps-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
           restore-keys: |
-            ayugram-libs-${{ runner.os }}-
+            ayugram-deps-${{ runner.os }}-
+
+      - name: Unpack cached dependencies
+        if: steps.deps-restore.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          tar --zstd -xf D:\TBuild\deps.tar.zst -C D:\TBuild
+          if ($LASTEXITCODE -ne 0) { throw "tar failed" }
+          Get-ChildItem D:\TBuild\Libraries -Directory | Select-Object -First 5 Name
 
       - name: Download and build dependencies
         shell: cmd
@@ -50,6 +57,14 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           python prepare.py
+
+      - name: Save dependency archive
+        if: steps.deps-restore.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          tar --zstd -cf D:\TBuild\deps.tar.zst -C D:\TBuild Libraries
+          if ($LASTEXITCODE -ne 0) { throw "tar failed" }
+          "{0:N2} GB" -f ((Get-Item D:\TBuild\deps.tar.zst).Length / 1GB)
 
       - name: Configure
         shell: cmd
