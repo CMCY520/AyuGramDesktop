@@ -52,6 +52,18 @@ enum class SendWithoutSoundOption {
 	Always = 2,
 };
 
+enum class DownloadAcceleration {
+	Off = 0,
+	Threads16 = 1,
+	Threads32 = 2,
+};
+
+NLOHMANN_JSON_SERIALIZE_ENUM(DownloadAcceleration, {
+	{DownloadAcceleration::Off, "off"},
+	{DownloadAcceleration::Threads16, "threads16"},
+	{DownloadAcceleration::Threads32, "threads32"},
+})
+
 NLOHMANN_JSON_SERIALIZE_ENUM(PeerIdDisplay, {
 	{PeerIdDisplay::Hidden, 0},
 	{PeerIdDisplay::TelegramApi, 1},
@@ -355,7 +367,9 @@ public:
 	[[nodiscard]] int avatarCorners() const { return _avatarCorners.current(); }
 	[[nodiscard]] bool singleCornerRadius() const { return _singleCornerRadius.current(); }
 	[[nodiscard]] bool streamerMode() const { return _streamerMode.current(); }
-	[[nodiscard]] bool accelerateFileDownloads() const { return _accelerateFileDownloads.current(); }
+	[[nodiscard]] bool accelerateFileDownloads() const { return _accelerateFileDownloads.current() != DownloadAcceleration::Off; }
+	[[nodiscard]] DownloadAcceleration downloadAcceleration() const { return _accelerateFileDownloads.current(); }
+	[[nodiscard]] int downloadThreads() const { return (downloadAcceleration() == DownloadAcceleration::Threads32) ? 32 : (downloadAcceleration() == DownloadAcceleration::Threads16) ? 16 : 0; }
 
 	void setSaveDeletedMessages(bool val);
 	void setSaveMessagesHistory(bool val);
@@ -444,6 +458,7 @@ public:
 	void setSingleCornerRadius(bool val);
 	void setStreamerMode(bool val);
 	void setAccelerateFileDownloads(bool val);
+	void setDownloadAcceleration(DownloadAcceleration val);
 
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeValue() const { return _useGlobalGhostMode.value(); }
 	[[nodiscard]] rpl::producer<bool> useGlobalGhostModeChanges() const { return _useGlobalGhostMode.changes(); }
@@ -619,8 +634,8 @@ public:
 	[[nodiscard]] rpl::producer<bool> singleCornerRadiusChanges() const { return _singleCornerRadius.changes(); }
 	[[nodiscard]] rpl::producer<bool> streamerModeValue() const { return _streamerMode.value(); }
 	[[nodiscard]] rpl::producer<bool> streamerModeChanges() const { return _streamerMode.changes(); }
-	[[nodiscard]] rpl::producer<bool> accelerateFileDownloadsValue() const { return _accelerateFileDownloads.value(); }
-	[[nodiscard]] rpl::producer<bool> accelerateFileDownloadsChanges() const { return _accelerateFileDownloads.changes(); }
+	[[nodiscard]] rpl::producer<DownloadAcceleration> downloadAccelerationValue() const { return _accelerateFileDownloads.value(); }
+	[[nodiscard]] rpl::producer<DownloadAcceleration> downloadAccelerationChanges() const { return _accelerateFileDownloads.changes(); }
 
 	friend void to_json(nlohmann::json &j, const AyuSettings &s);
 	friend void from_json(const nlohmann::json &j, AyuSettings &s);
@@ -718,7 +733,7 @@ private:
 	rpl::variable<bool> _singleCornerRadius = false;
 	rpl::variable<bool> _streamerMode = false;
 
-	rpl::variable<bool> _accelerateFileDownloads = false;
+	rpl::variable<DownloadAcceleration> _accelerateFileDownloads = DownloadAcceleration::Off;
 
 	rpl::variable<bool> _useGlobalGhostMode = true;
 	std::map<uint64, std::unique_ptr<GhostModeAccountSettings>> _ghostAccounts;

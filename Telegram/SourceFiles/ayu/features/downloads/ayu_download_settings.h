@@ -8,9 +8,11 @@
 
 namespace Ayu::Downloads {
 
-// A plain-bool interface on purpose: the storage translation units are
+// A plain-int interface on purpose: the storage translation units are
 // already close to the compiler memory limit with their PCH, and pulling
 // in ayu_settings.h there drags the whole JSON stack along.
-[[nodiscard]] bool AccelerateEnabled();
+//
+// Returns 0 when acceleration is off, otherwise the configured session count.
+[[nodiscard]] int AccelerationThreads();
 
 } // namespace Ayu::Downloads

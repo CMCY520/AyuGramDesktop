@@ -10,8 +10,8 @@
 
 namespace Ayu::Downloads {
 
-bool AccelerateEnabled() {
-	return AyuSettings::getInstance().accelerateFileDownloads();
+int AccelerationThreads() {
+	return AyuSettings::getInstance().downloadThreads();
 }
 
 } // namespace Ayu::Downloads

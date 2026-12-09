@@ -29,9 +29,9 @@ constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
 constexpr auto kStartSessionsCount = 1;
 constexpr auto kMaxSessionsCount = 8;
 
-// AyuGram: raised from 8 to 32 sessions and from 16 to 64 parts
-// (8192 parts * 128 KB = 36 MB window per DC) to saturate fast links.
-constexpr auto kBoostedMaxSessionsCount = 32;
+// AyuGram: the per-datacenter session cap is raised from 8 to the value the
+// user picked, and the per-session window from 16 to 64 parts.
+constexpr auto kMaxBoostedSessionsCount = 32;
 constexpr auto kBoostedMaxWaitedInSession = 64 * kDownloadPartSize;
 constexpr auto kMaxTrackedSessionRemoves = 64;
 constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
@@ -48,7 +48,7 @@ constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 // kRetryAddSessionSuccesses * max(removesCount, kMaxTrackedSessionRemoves)
 
 [[nodiscard]] bool BoostedDownloads() {
-	return Ayu::Downloads::AccelerateEnabled();
+	return Ayu::Downloads::AccelerationThreads() > 0;
 }
 
 [[nodiscard]] int MaxWaitedInSession() {
@@ -58,8 +58,9 @@ constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 }
 
 [[nodiscard]] int MaxSessionsCount() {
-	return BoostedDownloads()
-		? kBoostedMaxSessionsCount
+	const auto threads = Ayu::Downloads::AccelerationThreads();
+	return (threads > 0)
+		? std::min(threads, kMaxBoostedSessionsCount)
 		: kMaxSessionsCount;
 }
 
@@ -309,7 +310,7 @@ void DownloadManagerMtproto::requestSucceeded(
 	if (dc.timeouts > 0) {
 		--dc.timeouts;
 		return;
-	} else if (dc.sessions.size() == MaxSessionsCount()) {
+	} else if (int(dc.sessions.size()) >= MaxSessionsCount()) {
 		return;
 	}
 	const auto now = crl::now();

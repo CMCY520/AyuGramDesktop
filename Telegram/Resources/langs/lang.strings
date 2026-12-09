@@ -8843,7 +8843,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "ayu_DisableAds" = "Disable Ads";
 "ayu_DisableStories" = "Disable Stories";
 "ayu_DisableOpenLinkWarning" = "Disable Open Link Warning";
-"ayu_AccelerateFileDownloads" = "Accelerate File Downloads";
+"ayu_AccelerateFileDownloads" = "下载加速";
+"ayu_DownloadAccelerationOff" = "关闭";
+"ayu_DownloadAcceleration16" = "16 线程";
+"ayu_DownloadAcceleration32" = "32 线程";
+"ayu_DownloadAccelerationInfo" = "提高单个数据中心的并发连接数，加快大文件下载。线程越高越快，但网络较差时可能触发服务器限流。新开始的下载立即生效，无需重启。";
 "ayu_DisableCustomBackgrounds" = "Disable Custom Backgrounds";
 "ayu_HidePremiumStatuses" = "Hide Premium Statuses";
 "ayu_SmoothScroll" = "Smooth Scroll";
