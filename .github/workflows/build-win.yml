@@ -36,18 +36,36 @@ jobs:
         id: deps-restore
         uses: actions/cache/restore@v4
         with:
-          path: D:\TBuild\deps.tar.zst
-          key: ayugram-deps-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          path: deps.tar.zst
+          key: ayugram-deps2-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
           restore-keys: |
-            ayugram-deps-${{ runner.os }}-
+            ayugram-deps2-${{ runner.os }}-
 
       - name: Unpack cached dependencies
+        id: deps-unpack
         if: steps.deps-restore.outputs.cache-hit == 'true'
         shell: pwsh
         run: |
-          tar --zstd -xf D:\TBuild\deps.tar.zst -C D:\TBuild
+          "usable=false" >> $env:GITHUB_OUTPUT
+          if (-not (Test-Path deps.tar.zst)) {
+            Write-Host "no archive after restore"
+            exit 0
+          }
+          $size = (Get-Item deps.tar.zst).Length
+          Write-Host "archive size: $size bytes"
+          if ($size -lt 1MB) {
+            Write-Host "archive is a stub, ignoring"
+            exit 0
+          }
+          tar --zstd -xf deps.tar.zst -C D:\TBuild
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          Get-ChildItem D:\TBuild\Libraries -Directory | Select-Object -First 5 Name
+          $dirs = @(Get-ChildItem D:\TBuild\Libraries -Directory)
+          Write-Host "unpacked $($dirs.Count) library folders"
+          if ($dirs.Count -lt 3) {
+            Write-Host "too few folders, treating archive as unusable"
+            exit 0
+          }
+          "usable=true" >> $env:GITHUB_OUTPUT
 
       - name: Download and build dependencies
         shell: cmd
@@ -59,19 +77,22 @@ jobs:
           python prepare.py
 
       - name: Save dependency archive
-        if: steps.deps-restore.outputs.cache-hit != 'true'
+        if: steps.deps-unpack.outputs.usable != 'true'
         shell: pwsh
         run: |
-          tar --zstd -cf D:\TBuild\deps.tar.zst -C D:\TBuild Libraries
+          tar --zstd -cf deps.tar.zst -C D:\TBuild Libraries
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          "{0:N2} GB" -f ((Get-Item D:\TBuild\deps.tar.zst).Length / 1GB)
+          $size = (Get-Item deps.tar.zst).Length
+          "{0:N2} GB" -f ($size / 1GB)
+          if ($size -lt 1MB) { throw "archive is suspiciously small" }
+          Write-Host "written to: $((Get-Item deps.tar.zst).FullName)"
 
       - name: Upload dependency archive
-        if: steps.deps-restore.outputs.cache-hit != 'true'
+        if: steps.deps-unpack.outputs.usable != 'true'
         uses: actions/cache/save@v4
         with:
-          path: D:\TBuild\deps.tar.zst
-          key: ayugram-deps-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          path: deps.tar.zst
+          key: ayugram-deps2-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
 
       - name: Configure
         shell: cmd
