@@ -89,10 +89,18 @@ jobs:
           $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
           Write-Host "library folders: $($libs.Count)"
           if ($libs.Count -lt 3) { throw "Libraries looks empty at $root" }
-          # Only Libraries: it holds the hours of compilation. ThirdParty is
-          # msys64 and friends, which take minutes to reinstall but tens of
-          # thousands of tiny files to archive.
-          tar --zstd -cf prepared.tar.zst -C $root Libraries
+          $before = "{0:N2} GB" -f ((Get-ChildItem "$root\Libraries" -Recurse -File -ErrorAction SilentlyContinue |
+            Measure-Object Length -Sum).Sum / 1GB)
+          Write-Host "size before pruning: $before"
+          # tg_owt keeps a full Debug object tree that a Release build never
+          # touches; it is most of the archive weight.
+          Get-ChildItem "$root\Libraries" -Recurse -Directory -Filter Debug -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match 'tg_owt' } |
+            ForEach-Object { Write-Host "pruning $($_.FullName)"; Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+          $after = "{0:N2} GB" -f ((Get-ChildItem "$root\Libraries" -Recurse -File -ErrorAction SilentlyContinue |
+            Measure-Object Length -Sum).Sum / 1GB)
+          Write-Host "size after pruning: $after"
+          tar --zstd --threads 0 -cf prepared.tar.zst -C $root Libraries
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
           $size = (Get-Item prepared.tar.zst).Length
           "archive: {0:N2} GB" -f ($size / 1GB)
