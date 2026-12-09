@@ -13,9 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  # Preparing the third-party libraries takes anywhere from one to five hours
+  # depending on the runner, so it gets its own job and its own budget.
+  deps:
     runs-on: windows-2022
-    timeout-minutes: 300
+    timeout-minutes: 360
 
     steps:
       - name: Checkout with submodules
@@ -30,28 +32,27 @@ jobs:
           mkdir D:\TBuild
           mklink /J D:\TBuild\tdesktop "%GITHUB_WORKSPACE%"
           mkdir D:\TBuild\ThirdParty
-          mkdir "D:\TBuild\Libraries\win64"
 
-      - name: Restore dependency archive
+      - name: Restore prepared libraries
         id: deps-restore
         uses: actions/cache/restore@v4
         with:
-          path: deps.tar.zst
-          key: ayugram-deps2-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          path: prepared.tar.zst
+          key: ayugram-prepared-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
           restore-keys: |
-            ayugram-deps2-${{ runner.os }}-
+            ayugram-prepared-${{ runner.os }}-
 
-      - name: Unpack cached dependencies
+      - name: Unpack prepared libraries
         id: deps-unpack
         if: steps.deps-restore.outputs.cache-hit == 'true'
         shell: pwsh
         run: |
           "usable=false" >> $env:GITHUB_OUTPUT
-          if (-not (Test-Path deps.tar.zst)) {
+          if (-not (Test-Path prepared.tar.zst)) {
             Write-Host "no archive after restore"
             exit 0
           }
-          $size = (Get-Item deps.tar.zst).Length
+          $size = (Get-Item prepared.tar.zst).Length
           Write-Host "archive size: $size bytes"
           if ($size -lt 1MB) {
             Write-Host "archive is a stub, ignoring"
@@ -59,7 +60,7 @@ jobs:
           }
           $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
           Write-Host "library root: $root"
-          tar --zstd -xf deps.tar.zst -C $root
+          tar --zstd -xf prepared.tar.zst -C $root
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
           $dirs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
           Write-Host "unpacked $($dirs.Count) library folders"
@@ -69,7 +70,8 @@ jobs:
           }
           "usable=true" >> $env:GITHUB_OUTPUT
 
-      - name: Download and build dependencies
+      - name: Build third-party libraries
+        if: steps.deps-unpack.outputs.usable != 'true'
         shell: cmd
         working-directory: D:\TBuild\tdesktop\Telegram\build\prepare
         env:
@@ -78,28 +80,68 @@ jobs:
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           python prepare.py
 
-      - name: Save dependency archive
+      - name: Pack prepared libraries
         if: steps.deps-unpack.outputs.usable != 'true'
         shell: pwsh
         run: |
           $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
           Write-Host "packing from: $root"
-          $dirs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
-          Write-Host "library folders: $($dirs.Count)"
-          if ($dirs.Count -lt 3) { throw "Libraries looks empty at $root" }
-          tar --zstd -cf deps.tar.zst -C $root Libraries
+          $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
+          Write-Host "library folders: $($libs.Count)"
+          if ($libs.Count -lt 3) { throw "Libraries looks empty at $root" }
+          tar --zstd -cf prepared.tar.zst -C $root Libraries ThirdParty
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          $size = (Get-Item deps.tar.zst).Length
-          "{0:N2} GB" -f ($size / 1GB)
-          if ($size -lt 1MB) { throw "archive is suspiciously small" }
-          Write-Host "written to: $((Get-Item deps.tar.zst).FullName)"
+          $size = (Get-Item prepared.tar.zst).Length
+          "archive: {0:N2} GB" -f ($size / 1GB)
+          if ($size -lt 100MB) { throw "archive is suspiciously small" }
 
-      - name: Upload dependency archive
+      - name: Upload prepared libraries
         if: steps.deps-unpack.outputs.usable != 'true'
         uses: actions/cache/save@v4
         with:
-          path: deps.tar.zst
-          key: ayugram-deps2-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          path: prepared.tar.zst
+          key: ayugram-prepared-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+
+  build:
+    needs: deps
+    runs-on: windows-2022
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up build directory layout
+        shell: cmd
+        run: |
+          mkdir D:\TBuild
+          mklink /J D:\TBuild\tdesktop "%GITHUB_WORKSPACE%"
+          mkdir D:\TBuild\ThirdParty
+
+      - name: Fetch prepared libraries
+        uses: actions/cache/restore@v4
+        with:
+          path: prepared.tar.zst
+          key: ayugram-prepared-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
+          restore-keys: |
+            ayugram-prepared-${{ runner.os }}-
+          fail-on-cache-miss: true
+
+      - name: Unpack prepared libraries
+        shell: pwsh
+        run: |
+          $size = (Get-Item prepared.tar.zst).Length
+          "archive: {0:N2} GB" -f ($size / 1GB)
+          if ($size -lt 100MB) { throw "prepared archive is too small" }
+          $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
+          tar --zstd -xf prepared.tar.zst -C $root
+          if ($LASTEXITCODE -ne 0) { throw "tar failed" }
+          $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
+          Write-Host "restored $($libs.Count) library folders"
+          if ($libs.Count -lt 3) { throw "restored libraries look empty" }
 
       - name: Configure
         shell: cmd
@@ -125,10 +167,11 @@ jobs:
           $src = "D:\TBuild\tdesktop\out\Release"
           $dst = "$env:RUNNER_TEMP\AyuGram"
           New-Item -ItemType Directory -Force $dst | Out-Null
-          Get-ChildItem $src -File | Where-Object { $_.Extension -notin '.pdb', '.ilk', '.exp', '.lib' } | Copy-Item -Destination $dst
+          Get-ChildItem $src -File |
+            Where-Object { $_.Extension -notin '.pdb', '.ilk', '.exp', '.lib' } |
+            Copy-Item -Destination $dst
           Copy-Item "$src\*-*.dll" $dst -ErrorAction SilentlyContinue
           if (Test-Path "$src\tdata") { Copy-Item "$src\tdata" $dst -Recurse }
-          Remove-Item "$dst\Updater.pdb" -ErrorAction SilentlyContinue
           Get-ChildItem $dst | Select-Object Name, Length | Format-Table -AutoSize
           Compress-Archive -Path "$dst\*" -DestinationPath "$env:RUNNER_TEMP\AyuGram-win64.zip"
 
