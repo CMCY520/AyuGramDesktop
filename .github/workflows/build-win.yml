@@ -57,9 +57,11 @@ jobs:
             Write-Host "archive is a stub, ignoring"
             exit 0
           }
-          tar --zstd -xf deps.tar.zst -C D:\TBuild
+          $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
+          Write-Host "library root: $root"
+          tar --zstd -xf deps.tar.zst -C $root
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          $dirs = @(Get-ChildItem D:\TBuild\Libraries -Directory)
+          $dirs = @(Get-ChildItem "$root\Libraries" -Directory)
           Write-Host "unpacked $($dirs.Count) library folders"
           if ($dirs.Count -lt 3) {
             Write-Host "too few folders, treating archive as unusable"
@@ -80,7 +82,12 @@ jobs:
         if: steps.deps-unpack.outputs.usable != 'true'
         shell: pwsh
         run: |
-          tar --zstd -cf deps.tar.zst -C D:\TBuild Libraries
+          $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
+          Write-Host "packing from: $root"
+          $dirs = @(Get-ChildItem "$root\Libraries" -Directory)
+          Write-Host "library folders: $($dirs.Count)"
+          if ($dirs.Count -lt 3) { throw "Libraries looks empty at $root" }
+          tar --zstd -cf deps.tar.zst -C $root Libraries
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
           $size = (Get-Item deps.tar.zst).Length
           "{0:N2} GB" -f ($size / 1GB)
