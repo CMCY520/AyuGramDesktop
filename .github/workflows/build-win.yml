@@ -89,7 +89,10 @@ jobs:
           $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
           Write-Host "library folders: $($libs.Count)"
           if ($libs.Count -lt 3) { throw "Libraries looks empty at $root" }
-          tar --zstd -cf prepared.tar.zst -C $root Libraries ThirdParty
+          # Only Libraries: it holds the hours of compilation. ThirdParty is
+          # msys64 and friends, which take minutes to reinstall but tens of
+          # thousands of tiny files to archive.
+          tar --zstd -cf prepared.tar.zst -C $root Libraries
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
           $size = (Get-Item prepared.tar.zst).Length
           "archive: {0:N2} GB" -f ($size / 1GB)
@@ -142,6 +145,15 @@ jobs:
           $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
           Write-Host "restored $($libs.Count) library folders"
           if ($libs.Count -lt 3) { throw "restored libraries look empty" }
+
+      - name: Restore tooling
+        shell: cmd
+        working-directory: D:\TBuild\tdesktop\Telegram\build\prepare
+        env:
+          Platform: x64
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          python prepare.py
 
       - name: Configure
         shell: cmd
