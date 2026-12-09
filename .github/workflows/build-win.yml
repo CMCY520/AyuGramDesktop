@@ -61,7 +61,7 @@ jobs:
           Write-Host "library root: $root"
           tar --zstd -xf deps.tar.zst -C $root
           if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          $dirs = @(Get-ChildItem "$root\Libraries" -Directory)
+          $dirs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
           Write-Host "unpacked $($dirs.Count) library folders"
           if ($dirs.Count -lt 3) {
             Write-Host "too few folders, treating archive as unusable"
@@ -84,7 +84,7 @@ jobs:
         run: |
           $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
           Write-Host "packing from: $root"
-          $dirs = @(Get-ChildItem "$root\Libraries" -Directory)
+          $dirs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
           Write-Host "library folders: $($dirs.Count)"
           if ($dirs.Count -lt 3) { throw "Libraries looks empty at $root" }
           tar --zstd -cf deps.tar.zst -C $root Libraries
