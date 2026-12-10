@@ -48,6 +48,10 @@ jobs:
         working-directory: D:\TBuild\tdesktop\Telegram
         env:
           Platform: x64
+          # The Telegram precompiled header does not fit the default 100 MB
+          # compiler heap, which shows up as C1076 / C3859 / C1060. /Zm raises
+          # that limit; 2000 means 2000 * 1 MB, the maximum MSVC accepts.
+          _CL_: /Zm2000
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           configure.bat x64 -D TDESKTOP_API_ID=2040 -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
@@ -56,10 +60,11 @@ jobs:
         shell: cmd
         working-directory: D:\TBuild\tdesktop
         env:
-          CL_MPCount: 4
+          _CL_: /Zm2000
+          CL_MPCount: 1
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cmake --build out --config Release --target Telegram -- /m:4
+          cmake --build out --config Release --target Telegram -- /m:2
 
       - name: Collect artifacts
         shell: pwsh
