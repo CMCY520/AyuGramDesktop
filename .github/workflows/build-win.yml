@@ -13,10 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Preparing the third-party libraries takes anywhere from one to five hours
-  # depending on the runner, so it gets its own job and its own budget.
-  deps:
+  build:
     runs-on: windows-2022
+    # The libraries alone have taken up to five hours on a slow runner and
+    # the compiler needs another two, so this is the ceiling GitHub allows.
     timeout-minutes: 360
 
     steps:
@@ -32,129 +32,9 @@ jobs:
           mkdir D:\TBuild
           mklink /J D:\TBuild\tdesktop "%GITHUB_WORKSPACE%"
           mkdir D:\TBuild\ThirdParty
-
-      - name: Restore prepared libraries
-        id: deps-restore
-        uses: actions/cache/restore@v4
-        with:
-          path: prepared.tar.zst
-          key: ayugram-prepared-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
-          restore-keys: |
-            ayugram-prepared-${{ runner.os }}-
-
-      - name: Unpack prepared libraries
-        id: deps-unpack
-        if: steps.deps-restore.outputs.cache-hit == 'true'
-        shell: pwsh
-        run: |
-          "usable=false" >> $env:GITHUB_OUTPUT
-          if (-not (Test-Path prepared.tar.zst)) {
-            Write-Host "no archive after restore"
-            exit 0
-          }
-          $size = (Get-Item prepared.tar.zst).Length
-          Write-Host "archive size: $size bytes"
-          if ($size -lt 1MB) {
-            Write-Host "archive is a stub, ignoring"
-            exit 0
-          }
-          $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
-          Write-Host "library root: $root"
-          tar --zstd -xf prepared.tar.zst -C $root
-          if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          $dirs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
-          Write-Host "unpacked $($dirs.Count) library folders"
-          if ($dirs.Count -lt 3) {
-            Write-Host "too few folders, treating archive as unusable"
-            exit 0
-          }
-          "usable=true" >> $env:GITHUB_OUTPUT
+          mkdir "D:\TBuild\Libraries\win64"
 
       - name: Build third-party libraries
-        if: steps.deps-unpack.outputs.usable != 'true'
-        shell: cmd
-        working-directory: D:\TBuild\tdesktop\Telegram\build\prepare
-        env:
-          Platform: x64
-        run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          python prepare.py
-
-      - name: Pack prepared libraries
-        if: steps.deps-unpack.outputs.usable != 'true'
-        shell: pwsh
-        run: |
-          $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
-          Write-Host "packing from: $root"
-          $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
-          Write-Host "library folders: $($libs.Count)"
-          if ($libs.Count -lt 3) { throw "Libraries looks empty at $root" }
-          $before = "{0:N2} GB" -f ((Get-ChildItem "$root\Libraries" -Recurse -File -ErrorAction SilentlyContinue |
-            Measure-Object Length -Sum).Sum / 1GB)
-          Write-Host "size before pruning: $before"
-          # tg_owt keeps a full Debug object tree that a Release build never
-          # touches; it is most of the archive weight.
-          Get-ChildItem "$root\Libraries" -Recurse -Directory -Filter Debug -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match 'tg_owt' } |
-            ForEach-Object { Write-Host "pruning $($_.FullName)"; Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
-          $after = "{0:N2} GB" -f ((Get-ChildItem "$root\Libraries" -Recurse -File -ErrorAction SilentlyContinue |
-            Measure-Object Length -Sum).Sum / 1GB)
-          Write-Host "size after pruning: $after"
-          tar --zstd --threads 0 -cf prepared.tar.zst -C $root Libraries
-          if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          $size = (Get-Item prepared.tar.zst).Length
-          "archive: {0:N2} GB" -f ($size / 1GB)
-          if ($size -lt 100MB) { throw "archive is suspiciously small" }
-
-      - name: Upload prepared libraries
-        if: steps.deps-unpack.outputs.usable != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: prepared.tar.zst
-          key: ayugram-prepared-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
-
-  build:
-    needs: deps
-    runs-on: windows-2022
-    timeout-minutes: 360
-
-    steps:
-      - name: Checkout with submodules
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 1
-
-      - name: Set up build directory layout
-        shell: cmd
-        run: |
-          mkdir D:\TBuild
-          mklink /J D:\TBuild\tdesktop "%GITHUB_WORKSPACE%"
-          mkdir D:\TBuild\ThirdParty
-
-      - name: Fetch prepared libraries
-        uses: actions/cache/restore@v4
-        with:
-          path: prepared.tar.zst
-          key: ayugram-prepared-${{ runner.os }}-${{ hashFiles('Telegram/build/prepare/prepare.py') }}
-          restore-keys: |
-            ayugram-prepared-${{ runner.os }}-
-          fail-on-cache-miss: true
-
-      - name: Unpack prepared libraries
-        shell: pwsh
-        run: |
-          $size = (Get-Item prepared.tar.zst).Length
-          "archive: {0:N2} GB" -f ($size / 1GB)
-          if ($size -lt 100MB) { throw "prepared archive is too small" }
-          $root = (Resolve-Path "$env:GITHUB_WORKSPACE\..").Path
-          tar --zstd -xf prepared.tar.zst -C $root
-          if ($LASTEXITCODE -ne 0) { throw "tar failed" }
-          $libs = @(Get-ChildItem "$root\Libraries\win64" -Directory)
-          Write-Host "restored $($libs.Count) library folders"
-          if ($libs.Count -lt 3) { throw "restored libraries look empty" }
-
-      - name: Restore tooling
         shell: cmd
         working-directory: D:\TBuild\tdesktop\Telegram\build\prepare
         env:
