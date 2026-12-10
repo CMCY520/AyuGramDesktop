@@ -56,10 +56,10 @@ jobs:
         shell: cmd
         working-directory: D:\TBuild\tdesktop
         env:
-          CL_MPCount: 4
+          CL_MPCount: 2
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cmake --build out --config Release --target Telegram -- /m:4
+          cmake --build out --config Release --target Telegram -- /m:2
 
       - name: Collect artifacts
         shell: pwsh
