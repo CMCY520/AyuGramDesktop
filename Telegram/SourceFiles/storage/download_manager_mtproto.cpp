@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/download_manager_mtproto.h"
 
+#include "mtproto/core_types.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtproto_auth_key.h"
 #include "mtproto/mtproto_response.h"
@@ -29,9 +30,11 @@ constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
 constexpr auto kStartSessionsCount = 1;
 constexpr auto kMaxSessionsCount = 8;
 
-// AyuGram: the per-datacenter session cap is raised from 8 to the value the
-// user picked, and the per-session window from 16 to 64 parts.
-constexpr auto kMaxBoostedSessionsCount = 32;
+// AyuGram: the session cap must stay under MTP::kMaxMediaDcCount (16), because
+// every session maps to MTP::downloadDcId(dcId, index) and that asserts
+// index < kMaxMediaDcCount. 14 leaves room and is the fastest value that is
+// still safe; the rest of the speed comes from the wider per-session window.
+constexpr auto kMaxBoostedSessionsCount = int(MTP::kMaxMediaDcCount) - 2;
 constexpr auto kBoostedMaxWaitedInSession = 64 * kDownloadPartSize;
 constexpr auto kMaxTrackedSessionRemoves = 64;
 constexpr auto kRetryAddSessionTimeout = 8 * crl::time(1000);
@@ -48,7 +51,7 @@ constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 // kRetryAddSessionSuccesses * max(removesCount, kMaxTrackedSessionRemoves)
 
 [[nodiscard]] bool BoostedDownloads() {
-	return Ayu::Downloads::AccelerationThreads() > 0;
+	return Ayu::Downloads::AccelerateEnabled();
 }
 
 [[nodiscard]] int MaxWaitedInSession() {
@@ -58,9 +61,8 @@ constexpr auto kBadRequestDurationThreshold = 8 * crl::time(1000);
 }
 
 [[nodiscard]] int MaxSessionsCount() {
-	const auto threads = Ayu::Downloads::AccelerationThreads();
-	return (threads > 0)
-		? std::min(threads, kMaxBoostedSessionsCount)
+	return BoostedDownloads()
+		? kMaxBoostedSessionsCount
 		: kMaxSessionsCount;
 }
 

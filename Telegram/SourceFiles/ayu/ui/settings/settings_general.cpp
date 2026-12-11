@@ -114,65 +114,13 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	}
 }
 
-void BuildDownloadAcceleration(SectionBuilder &builder, AyuSectionBuilder &ayu) {
-	auto *settings = &AyuSettings::getInstance();
-
-	const auto options = std::vector{
-		std::pair(DownloadAcceleration::Off, tr::ayu_DownloadAccelerationOff(tr::now)),
-		std::pair(DownloadAcceleration::Threads16, tr::ayu_DownloadAcceleration16(tr::now)),
-		std::pair(DownloadAcceleration::Threads32, tr::ayu_DownloadAcceleration32(tr::now)),
-	};
-
-	const auto getIndex = [=](DownloadAcceleration val) {
-		const auto i = ranges::find(
-			options,
-			val,
-			&std::pair<DownloadAcceleration, QString>::first);
-		return (i != end(options)) ? int(i - begin(options)) : 0;
-	};
-
-	auto optionLabels = std::vector<QString>();
-	optionLabels.reserve(options.size());
-	for (const auto &option : options) {
-		optionLabels.push_back(option.second);
-	}
-
-	auto currentVal = settings->downloadAccelerationValue()
-		| rpl::map(getIndex)
-		| rpl::map([=](int val) { return options[val].second; });
-
-	const auto button = builder.addButton({
-		.id = u"ayu/downloadAcceleration"_q,
+void BuildDownloadAcceleration(AyuSectionBuilder &ayu) {
+	ayu.addSettingToggle({
+		.id = u"ayu/accelerateFileDownloads"_q,
 		.title = tr::ayu_AccelerateFileDownloads(),
-		.st = &st::settingsButtonNoIcon,
-		.label = std::move(currentVal),
-		.onClick = [=] {
-			if (const auto controller = Core::App().activeWindow()->sessionController()) {
-				controller->show(Box(
-						[=](not_null<Ui::GenericBox*> box) {
-							const auto save = [=](int index) {
-								AyuSettings::getInstance().setDownloadAcceleration(
-									options[index].first);
-							};
-							SingleChoiceBox(box, {
-								.title = tr::ayu_AccelerateFileDownloads(),
-								.options = optionLabels,
-								.initialSelection = getIndex(
-									settings->downloadAcceleration()),
-								.callback = save,
-							});
-						}));
-			}
-		},
+		.getter = &AyuSettings::accelerateFileDownloads,
+		.setter = &AyuSettings::setAccelerateFileDownloads,
 	});
-	if (button) {
-		ayu.addBetaBadge(button);
-	}
-
-	builder.addDivider();
-	builder.addSkip();
-	builder.addDividerText(tr::ayu_DownloadAccelerationInfo());
-	builder.addSkip();
 }
 
 void BuildShowPeerId(SectionBuilder &builder) {
@@ -223,7 +171,7 @@ void BuildQoLToggles(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	builder.addSubsectionTitle(tr::ayu_CategoryGeneral());
 
 	const auto controller = builder.controller();
-	BuildDownloadAcceleration(builder, ayu);
+	BuildDownloadAcceleration(ayu);
 	ayu.addSectionDivider();
 	ayu.addToggle({
 		.id = u"ayu/disableStories"_q,

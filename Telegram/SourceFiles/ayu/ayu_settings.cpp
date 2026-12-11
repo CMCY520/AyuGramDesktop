@@ -1079,11 +1079,6 @@ void AyuSettings::setStreamerMode(bool val) {
 }
 
 void AyuSettings::setAccelerateFileDownloads(bool val) {
-	setDownloadAcceleration(
-		val ? DownloadAcceleration::Threads32 : DownloadAcceleration::Off);
-}
-
-void AyuSettings::setDownloadAcceleration(DownloadAcceleration val) {
 	if (_accelerateFileDownloads.current() == val) return;
 	_accelerateFileDownloads = val;
 	save();
@@ -1290,26 +1285,16 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._avatarCorners = j.value("avatarCorners", defaults._avatarCorners.current());
 	s._singleCornerRadius = j.value("singleCornerRadius", defaults._singleCornerRadius.current());
 	s._streamerMode = j.value("streamerMode", defaults._streamerMode.current());
-	// Older builds stored a plain bool here.
+	// Older builds stored a three-way enum here; anything but "off" is on.
 	if (j.contains("accelerateFileDownloads")) {
 		const auto &value = j["accelerateFileDownloads"];
 		if (value.is_boolean()) {
-			s._accelerateFileDownloads = value.get<bool>()
-				? DownloadAcceleration::Threads32
-				: DownloadAcceleration::Off;
+			s._accelerateFileDownloads = value.get<bool>();
 		} else if (value.is_string()) {
-			try {
-				s._accelerateFileDownloads = value.get<DownloadAcceleration>();
-			} catch (...) {
-				s._accelerateFileDownloads = DownloadAcceleration::Off;
-			}
+			s._accelerateFileDownloads =
+				(value.get<std::string>() != "off");
 		} else if (value.is_number()) {
-			const auto raw = value.get<int>();
-			s._accelerateFileDownloads = (raw == 1)
-				? DownloadAcceleration::Threads16
-				: (raw == 2)
-				? DownloadAcceleration::Threads32
-				: DownloadAcceleration::Off;
+			s._accelerateFileDownloads = (value.get<int>() != 0);
 		}
 	}
 
