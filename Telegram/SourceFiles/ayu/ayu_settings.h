@@ -267,6 +267,10 @@ public:
 	[[nodiscard]] bool isShadowBanned(const int64 id) const { return _shadowBanIds.contains(id); }
 	[[nodiscard]] const std::unordered_set<int64> &shadowBanIds() const { return _shadowBanIds; }
 
+	void addRestrictedSearchPeer(int64 id);
+	[[nodiscard]] bool isRestrictedSearchPeer(const int64 id) const { return _restrictedSearchPeers.contains(id); }
+	[[nodiscard]] const std::unordered_set<int64> &restrictedSearchPeers() const { return _restrictedSearchPeers; }
+
 	void validate();
 
 	[[nodiscard]] bool saveDeletedMessages() const { return _saveDeletedMessages.current(); }
@@ -640,6 +644,7 @@ private:
 	rpl::variable<bool> _saveMessagesHistory = true;
 	rpl::variable<bool> _saveForBots = false;
 	std::unordered_set<int64> _shadowBanIds;
+	std::unordered_set<int64> _restrictedSearchPeers;
 	rpl::variable<bool> _filtersEnabled = false;
 	rpl::variable<bool> _filtersEnabledInChats = false;
 	rpl::variable<bool> _hideFromBlocked = false;

@@ -56,6 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_shared_media.h"
 
 // AyuGram includes
+#include "ayu/ayu_settings.h"
 #include "ayu/ui/ayu_userpic.h"
 
 
@@ -132,7 +133,27 @@ bool UnavailableReason::IgnoreSensitiveMark(
 // need to find an "-all" tag in {full}, otherwise ignore this restriction.
 std::vector<UnavailableReason> UnavailableReason::Extract(
 		const MTPvector<MTPRestrictionReason> *list) {
-	return {};
+	if (!list) {
+		return {};
+	}
+	return ranges::views::all(
+		list->v
+	) | ranges::views::filter([](const MTPRestrictionReason &restriction) {
+		return restriction.match([&](const MTPDrestrictionReason &data) {
+			const auto platform = data.vplatform().v;
+			return false
+#ifdef OS_MAC_STORE
+				|| (platform == "ios"_q)
+#elif defined OS_WIN_STORE // OS_MAC_STORE
+				|| (platform == "ms"_q)
+#endif // OS_MAC_STORE || OS_WIN_STORE
+				|| (platform == "all"_q);
+		});
+	}) | ranges::views::transform([](const MTPRestrictionReason &restriction) {
+		return restriction.match([&](const MTPDrestrictionReason &data) {
+			return UnavailableReason{ qs(data.vreason()), qs(data.vtext()) };
+		});
+	}) | ranges::to_vector;
 }
 
 bool ApplyBotMenuButton(
@@ -643,9 +664,14 @@ void PeerData::setUnavailableReasons(
 	if (changed) {
 		setHasSensitiveContent(sensitive);
 	}
+	const auto restricted = !reasons.empty();
 	if (reasons != unavailableReasons()) {
 		setUnavailableReasonsList(std::move(reasons));
 		changed = true;
+	}
+	if (restricted) {
+		AyuSettings::getInstance().addRestrictedSearchPeer(
+			static_cast<int64>(id.value));
 	}
 	if (changed) {
 		session().changes().peerUpdated(
@@ -657,6 +683,8 @@ void PeerData::setUnavailableReasons(
 void PeerData::setHasSensitiveContent(bool has) {
 	_sensitiveContent = has ? 1 : 0;
 	if (has) {
+		AyuSettings::getInstance().addRestrictedSearchPeer(
+			static_cast<int64>(id.value));
 		session().api().sensitiveContent().preload();
 	}
 }
