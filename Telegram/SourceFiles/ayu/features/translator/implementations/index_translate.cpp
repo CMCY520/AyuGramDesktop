@@ -6,6 +6,7 @@
 // Copyright @Radolyn, 2026
 #include "ayu/features/translator/implementations/index_translate.h"
 
+#include "ayu/ayu_settings.h"
 #include "ayu/features/translator/html_parser.h"
 
 #include <memory>
@@ -23,8 +24,8 @@ namespace Ayu::Translator {
 
 namespace {
 
-constexpr auto kApiBase = "https://index-translate.bilibili.com/v1";
-constexpr auto kModel = "Index-Translate-35B-A3B";
+constexpr auto kDefaultApiBase = "https://index-translate.bilibili.com/v1";
+constexpr auto kDefaultModel = "Index-Translate-35B-A3B";
 constexpr auto kTimeoutMs = 60000;
 constexpr auto kMaxTokens = 1024;
 
@@ -80,7 +81,10 @@ QString stripThink(QString text) {
 	return text.trimmed();
 }
 
-QByteArray buildRequestBody(const QString &text, const QString &targetName) {
+QByteArray buildRequestBody(
+		const QString &text,
+		const QString &targetName,
+		const QString &model) {
 	const auto prompt = QStringLiteral(
 		"请将以下文本翻译为%1，直接输出翻译结果，不要进行任何解释。\n\n%2"
 	).arg(targetName, text.trimmed());
@@ -96,7 +100,7 @@ QByteArray buildRequestBody(const QString &text, const QString &targetName) {
 	thinking.insert(QStringLiteral("enable_thinking"), false);
 
 	auto root = QJsonObject();
-	root.insert(QStringLiteral("model"), QString::fromLatin1(kModel));
+	root.insert(QStringLiteral("model"), model);
 	root.insert(QStringLiteral("messages"), messages);
 	root.insert(QStringLiteral("temperature"), 0.0);
 	root.insert(QStringLiteral("max_tokens"), kMaxTokens);
@@ -159,18 +163,34 @@ QPointer<QNetworkReply> IndexTranslateTranslator::startSingleTranslation(
 		return nullptr;
 	}
 
+	const auto &settings = AyuSettings::getInstance();
+	auto base = settings.translationCustomUrl().trimmed();
+	if (base.isEmpty()) {
+		base = QString::fromLatin1(kDefaultApiBase);
+	}
+	while (base.endsWith(QLatin1Char('/'))) {
+		base.chop(1);
+	}
+	if (base.endsWith(QStringLiteral("/chat/completions"))) {
+		base.chop(QStringLiteral("/chat/completions").size());
+	}
+	auto model = settings.translationCustomModel().trimmed();
+	if (model.isEmpty()) {
+		model = QString::fromLatin1(kDefaultModel);
+	}
+
 	const auto targetName = languageName(toLang.trimmed().toLower());
 	if (targetName.isEmpty()) {
 		if (onFail) onFail();
 		return nullptr;
 	}
 
-	QNetworkRequest req(QUrl(QString::fromLatin1(kApiBase) + "/chat/completions"));
+	QNetworkRequest req(QUrl(base + QStringLiteral("/chat/completions")));
 	req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
 	req.setRawHeader(QByteArrayLiteral("Accept"), QByteArrayLiteral("application/json"));
 	req.setRawHeader(QByteArrayLiteral("User-Agent"), QByteArrayLiteral("AyuGramDesktop"));
 
-	const auto body = buildRequestBody(text.text, targetName);
+	const auto body = buildRequestBody(text.text, targetName, model);
 	QPointer<QNetworkReply> reply = _nam.post(req, body);
 
 	auto timer = new QTimer(reply);

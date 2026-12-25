@@ -8,6 +8,7 @@
 
 #include "lang_auto.h"
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/boxes/edit_mark_box.h"
 #include "ayu/ui/settings/ayu_builder.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ui/settings/settings_main.h"
@@ -39,7 +40,7 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	auto *settings = &AyuSettings::getInstance();
 
 	const auto options = std::vector{
-		std::pair(TranslationProvider::IndexTranslate, QString("Index-Translate")),
+		std::pair(TranslationProvider::IndexTranslate, QString("自定义 (OpenAI 兼容)")),
 		std::pair(TranslationProvider::Google, QString("Google")),
 	};
 	const auto nativeAvailable = Platform::IsTranslateProviderAvailable();
@@ -112,6 +113,44 @@ void BuildTranslator(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	if (button) {
 		ayu.addBetaBadge(button);
 	}
+
+	builder.scope([&] {
+		builder.addButton({
+			.id = u"ayu/translationCustomUrl"_q,
+			.title = tr::ayu_TranslationCustomUrl(),
+			.st = &st::settingsButtonNoIcon,
+			.label = settings->translationCustomUrlValue(),
+			.onClick = [=] {
+				auto box = Box<EditMarkBox>(
+					tr::ayu_TranslationCustomUrl(),
+					settings->translationCustomUrl(),
+					QStringLiteral("https://index-translate.bilibili.com/v1"),
+					[=](const QString &value) {
+						AyuSettings::getInstance().setTranslationCustomUrl(value.trimmed());
+					});
+				Ui::show(std::move(box));
+			},
+		});
+		builder.addButton({
+			.id = u"ayu/translationCustomModel"_q,
+			.title = tr::ayu_TranslationCustomModel(),
+			.st = &st::settingsButtonNoIcon,
+			.label = settings->translationCustomModelValue(),
+			.onClick = [=] {
+				auto box = Box<EditMarkBox>(
+					tr::ayu_TranslationCustomModel(),
+					settings->translationCustomModel(),
+					QStringLiteral("Index-Translate-35B-A3B"),
+					[=](const QString &value) {
+						AyuSettings::getInstance().setTranslationCustomModel(value.trimmed());
+					});
+				Ui::show(std::move(box));
+			},
+		});
+	}, settings->translationProviderValue()
+		| rpl::map([](TranslationProvider p) {
+			return p == TranslationProvider::IndexTranslate;
+		}));
 }
 
 void BuildDownloadAcceleration(AyuSectionBuilder &ayu) {
