@@ -61,10 +61,13 @@ jobs:
         working-directory: D:\TBuild\tdesktop
         env:
           _CL_: /Zm2000
-          CL_MPCount: 4
+          # Four parallel compilers each allowed a 2 GB heap exhausted the
+          # runner's commit memory near the end of the build (C1060 / C1076 /
+          # C3859). Three leaves headroom while still finishing in the budget.
+          CL_MPCount: 3
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cmake --build out --config Release --target Telegram -- /m:4
+          cmake --build out --config Release --target Telegram -- /m:3
 
       - name: Collect artifacts
         shell: pwsh
