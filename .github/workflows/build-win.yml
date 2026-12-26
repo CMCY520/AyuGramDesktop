@@ -48,10 +48,6 @@ jobs:
         working-directory: D:\TBuild\tdesktop\Telegram
         env:
           Platform: x64
-          # The Telegram precompiled header does not fit the default 100 MB
-          # compiler heap, which shows up as C1076 / C3859 / C1060. /Zm raises
-          # that limit; 2000 means 2000 * 1 MB, the maximum MSVC accepts.
-          _CL_: /Zm2000
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           configure.bat x64 -D TDESKTOP_API_ID=2040 -D TDESKTOP_API_HASH=b18441a1ff607e10a989891a5462e627
@@ -60,15 +56,18 @@ jobs:
         shell: cmd
         working-directory: D:\TBuild\tdesktop
         env:
-          _CL_: /Zm2000
-          # Both four and three parallel compilers each allowed a 2 GB heap
-          # exhausted the runner's memory late in Build (Release) with C1060
-          # and C3859. Two heaps fit the runner while staying inside the job
-          # budget; a single compiler had no heap errors but ran past it.
+          # MSVC grows its heaps dynamically since VS2015; /Zm is rarely
+          # needed. /Zm2000 made every compiler reserve roughly 1.5 GB of
+          # precompiled-header buffer, so parallel compilers ran the runner
+          # out of memory (C1060 / C1076 / C3859) near the end of the build.
+          # The C1076/C3859 pair without #pragma hdrstop is documented as
+          # virtual memory pressure: the fix is fewer parallel compilers.
+          # Two compilers, with projects built one at a time (/m:1), keep at
+          # most two cl.exe processes alive and still fit the job budget.
           CL_MPCount: 2
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cmake --build out --config Release --target Telegram -- /m:2
+          cmake --build out --config Release --target Telegram -- /m:1
 
       - name: Collect artifacts
         shell: pwsh
