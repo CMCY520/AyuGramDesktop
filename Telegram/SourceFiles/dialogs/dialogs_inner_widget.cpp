@@ -4846,6 +4846,49 @@ void InnerWidget::searchReceived(
 	refresh();
 }
 
+int InnerWidget::appendSearchResults(
+		std::vector<not_null<HistoryItem*>> messages) {
+	if (messages.empty()) {
+		return 0;
+	}
+	const auto globalSearch = (_searchState.tab == ChatSearchTab::MyMessages)
+		|| (_searchState.tab == ChatSearchTab::PublicPosts)
+		|| (_searchState.tab == ChatSearchTab::Archive)
+		|| (_searchState.tab == ChatSearchTab::ThisCommunity);
+	const auto key = globalSearch
+		? Key()
+		: (!_openedForum || _searchState.inChat.topic())
+		? _searchState.inChat
+		: Key(_openedForum->history());
+	auto added = 0;
+	for (const auto &item : messages) {
+		const auto fullId = item->fullId();
+		auto already = false;
+		for (const auto &row : _searchResults) {
+			if (row->item()->fullId() == fullId) {
+				already = true;
+				break;
+			}
+		}
+		if (already) {
+			continue;
+		}
+		const auto index = int(_searchResults.size());
+		_searchResults.push_back(
+			std::make_unique<FakeRow>(
+				key,
+				item,
+				[=] { repaintSearchResult(index); }));
+		trackResultsHistory(item->history());
+		++_searchedCount;
+		++added;
+	}
+	if (added) {
+		refresh();
+	}
+	return added;
+}
+
 void InnerWidget::peerSearchReceived(Api::PeerSearchResult result) {
 	if (_state != WidgetState::Filtered) {
 		return;

@@ -144,6 +144,7 @@ public:
 		HistoryItem *inject,
 		SearchRequestType type,
 		int fullCount);
+	int appendSearchResults(std::vector<not_null<HistoryItem*>> result);
 	void peerSearchReceived(Api::PeerSearchResult result);
 	void idSearchReceived(const std::vector<not_null<PeerData*>> &results);
 

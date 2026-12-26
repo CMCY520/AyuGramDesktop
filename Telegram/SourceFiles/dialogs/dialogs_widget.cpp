@@ -112,6 +112,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "base/platform/base_platform_haptic.h"
+#include "dialogs/dialogs_indexed_list.h"
+#include "dialogs/dialogs_main_list.h"
+#include "data/data_peer.h"
+#include "data/data_peer_id.h"
+#include "mtproto/mtproto_response.h"
 
 
 namespace Dialogs {
@@ -1049,6 +1054,10 @@ void Widget::chosenRow(const ChosenRow &row) {
 		if (const auto history = row.key.history()) {
 			session().recentPeers().bump(history->peer);
 		}
+	}
+	if (!_searchState.query.isEmpty()) {
+		cancelSearchRequest();
+		_restrictedQuery.clear();
 	}
 
 	const auto history = row.key.history();
@@ -3737,6 +3746,203 @@ bool Widget::computeSearchWithPostsPreview() const {
 		&& !_searchState.inChat;
 }
 
+namespace {
+
+[[nodiscard]] bool RestrictedCandidateFits(
+		not_null<PeerData*> peer,
+		ChatTypeFilter filter) {
+	if (!peer->isChannel() && !peer->isChat()) {
+		return false;
+	}
+	if (filter == ChatTypeFilter::Private) {
+		return false;
+	}
+	if (filter == ChatTypeFilter::Groups) {
+		return !peer->isBroadcast();
+	}
+	if (filter == ChatTypeFilter::Channels) {
+		return peer->isBroadcast();
+	}
+	return true;
+}
+
+[[nodiscard]] std::vector<not_null<HistoryItem*>> ParseRestrictedResult(
+		Main::Session &session,
+		const MTPmessages_Messages &result) {
+	auto items = std::vector<not_null<HistoryItem*>>();
+	const auto processMessages = [&](const MTPVector<MTPMessage> &messages) {
+		for (const auto &message : messages.v) {
+			const auto peerId = PeerFromMessage(message);
+			if (message.match(
+					[&](const MTPDmessage &data) {
+						return !Data::UnavailableReason::Extract(
+							data.vrestriction_reason()).empty();
+					},
+					[](const auto &) {
+						return false;
+					})) {
+				AyuSettings::getInstance().addRestrictedSearchPeer(
+					static_cast<int64>(peerId.value));
+			}
+			if (DateFromMessage(message)) {
+				if (const auto peer = session.data().peerLoaded(peerId)) {
+					if (const auto item = session.data().addNewMessage(
+							message,
+							MessageFlags(),
+							NewMessageType::Existing)) {
+						items.push_back(item);
+					}
+				}
+			}
+		}
+	};
+	result.match(
+		[&](const MTPDmessages_messages &data) {
+			session.data().processUsers(data.vusers());
+			session.data().processChats(data.vchats());
+			processMessages(data.vmessages());
+		},
+		[&](const MTPDmessages_messagesSlice &data) {
+			session.data().processUsers(data.vusers());
+			session.data().processChats(data.vchats());
+			processMessages(data.vmessages());
+		},
+		[&](const MTPDmessages_channelMessages &data) {
+			session.data().processUsers(data.vusers());
+			session.data().processChats(data.vchats());
+			processMessages(data.vmessages());
+		},
+		[&](const MTPDmessages_messagesNotModified &) {
+		});
+	return items;
+}
+
+} // namespace
+
+void Widget::startRestrictedSearch() {
+	if (_searchState.tab != ChatSearchTab::MyMessages
+		|| _searchState.inChat
+		|| _searchState.fromPeer
+		|| !_searchState.tags.empty()
+		|| _openedFolder
+		|| _openedCommunity
+		|| _searchState.filter == ChatTypeFilter::Private) {
+		return;
+	}
+	const auto query = _searchState.query.trimmed();
+	if (query.isEmpty() || _restrictedQuery == query) {
+		return;
+	} else if (_restrictedRequestId) {
+		session().api().request(base::take(_restrictedRequestId)).cancel();
+	}
+	_restrictedQuery = query;
+	++_restrictedGeneration;
+	_restrictedPeers.clear();
+	_restrictedIndex = 0;
+
+	constexpr auto kMaxRestricted = 24;
+	auto added = base::flat_set<PeerId>();
+	const auto settings = &AyuSettings::getInstance();
+	const auto add = [&](PeerData *peer) {
+		if (!peer
+			|| _restrictedPeers.size() >= kMaxRestricted
+			|| !RestrictedCandidateFits(peer, _searchState.filter)) {
+			return;
+		}
+		const auto restricted = settings->isRestrictedSearchPeer(
+				static_cast<int64>(peer->id.value))
+			|| peer->hasSensitiveContent()
+			|| peer->isScam()
+			|| peer->isFake();
+		if (restricted && added.emplace(peer->id).second) {
+			_restrictedPeers.push_back(peer->id);
+		}
+	};
+	for (const auto rawId : settings->restrictedSearchPeers()) {
+		if (_restrictedPeers.size() >= kMaxRestricted) {
+			break;
+		}
+		if (const auto peer = session().data().peerLoaded(
+				PeerId(PeerIdHelper{ static_cast<uint64>(rawId) }))) {
+			add(peer);
+		}
+	}
+	for (const auto &row : session().data().chatsList()->indexed()->all()) {
+		if (_restrictedPeers.size() >= kMaxRestricted) {
+			break;
+		}
+		if (const auto history = row->history()) {
+			add(history->peer.get());
+		}
+	}
+	if (!_restrictedPeers.empty()) {
+		requestNextRestrictedPeer(_restrictedGeneration);
+	}
+}
+
+void Widget::requestNextRestrictedPeer(int generation) {
+	if (generation != _restrictedGeneration) {
+		return;
+	}
+	while (_restrictedIndex < _restrictedPeers.size()) {
+		const auto peerId = _restrictedPeers[_restrictedIndex++];
+		if (const auto peer = session().data().peerLoaded(peerId)) {
+			requestRestrictedPeer(peer, generation);
+			return;
+		}
+	}
+	_restrictedPeers.clear();
+}
+
+void Widget::requestRestrictedPeer(
+		PeerData *peer,
+		int generation) {
+	if (generation != _restrictedGeneration) {
+		return;
+	}
+	const auto query = _restrictedQuery;
+	_restrictedRequestId = session().api().request(MTPmessages_Search(
+		MTP_flags(0),
+		peer->input(),
+		MTP_string(query),
+		MTP_inputPeerEmpty(), // from_id
+		MTP_inputPeerEmpty(), // saved_peer_id
+		MTPVector<MTPReaction>(), // saved_reaction
+		MTP_int(0), // top_msg_id
+		MTP_inputMessagesFilterEmpty(),
+		MTP_int(0), // min_date
+		MTP_int(0), // max_date
+		MTP_int(0), // offset_id
+		MTP_int(0), // add_offset
+		MTP_int(kSearchPerPage),
+		MTP_int(0), // max_id
+		MTP_int(0), // min_id
+		MTP_long(0)) // hash
+	).done(crl::guard(this, [=](const MTPmessages_Messages &result) {
+		if (generation != _restrictedGeneration) {
+			return;
+		}
+		_restrictedRequestId = 0;
+		auto items = ParseRestrictedResult(session(), result);
+		if (!items.empty()) {
+			_inner->appendSearchResults(std::move(items));
+			listScrollUpdated();
+		}
+		requestNextRestrictedPeer(generation);
+	})).fail(crl::guard(this, [=](const MTP::Error &error) {
+		if (generation != _restrictedGeneration) {
+			return;
+		}
+		_restrictedRequestId = 0;
+		if (MTP::IsFloodError(error)) {
+			++_restrictedGeneration;
+			_restrictedPeers.clear();
+			return;
+		}
+		requestNextRestrictedPeer(generation);
+	})).send();
+}
+
 void Widget::searchReceived(
 		SearchRequestType type,
 		const MTPmessages_Messages &result,
@@ -3856,6 +4062,9 @@ void Widget::searchReceived(
 		return std::vector<not_null<HistoryItem*>>();
 	});
 	_inner->searchReceived(messages, inject, type, fullCount);
+	if (type.start && !type.posts && !type.migrated) {
+		startRestrictedSearch();
+	}
 
 	process->requestId = 0;
 	listScrollUpdated();
@@ -5037,6 +5246,11 @@ void Widget::cancelSearchRequest() {
 	session().api().request(base::take(_postsProcess.requestId)).cancel();
 	session().data().histories().cancelRequest(
 		base::take(_historiesRequest));
+	++_restrictedGeneration;
+	_api.request(base::take(_restrictedRequestId)).cancel();
+	_restrictedQuery.clear();
+	_restrictedPeers.clear();
+	_restrictedIndex = 0;
 }
 
 PeerData *Widget::searchInPeer() const {

@@ -81,7 +81,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QClipboard>
 
 // AyuGram includes
-#include "ayu/ui/boxes/advanced_search_box.h"
 #include "ayu/ayu_settings.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
@@ -840,12 +839,6 @@ void MainMenu::setupMenu() {
 			_controller->session().supportTemplates().reload();
 		});
 	}
-	addAction(
-		tr::ayu_AdvancedSearch(),
-		{ &st::menuIconSearch }
-	)->setClickedCallback([=] {
-		AyuAdvancedSearch::Show(controller.get());
-	});
 	addAction(
 		tr::lng_menu_settings(),
 		{ &st::menuIconSettings }

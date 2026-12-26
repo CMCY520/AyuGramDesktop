@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/userpic_view.h"
 #include "mtproto/sender.h"
 #include "api/api_single_message_search.h"
+#include "base/flat_set.h"
 
 class ChannelData;
 
@@ -179,6 +180,9 @@ private:
 	void completeHashtag(QString tag);
 	void requestPublicPosts(bool fromStart);
 	void requestMessages(bool fromStart);
+	void startRestrictedSearch();
+	void requestNextRestrictedPeer(int generation);
+	void requestRestrictedPeer(PeerData *peer, int generation);
 	[[nodiscard]] not_null<SearchProcessState*> currentSearchProcess();
 
 	[[nodiscard]] bool computeSearchWithPostsPreview() const;
@@ -443,6 +447,12 @@ private:
 	SearchProcessState _migratedProcess;
 	SearchProcessState _postsProcess;
 	int _historiesRequest = 0; // Not real mtpRequestId.
+
+	QString _restrictedQuery;
+	std::vector<PeerId> _restrictedPeers;
+	size_t _restrictedIndex = 0;
+	mtpRequestId _restrictedRequestId = 0;
+	int _restrictedGeneration = 0;
 
 	Api::PeerSearch _peerSearch;
 	Api::SingleMessageSearch _singleMessageSearch;
