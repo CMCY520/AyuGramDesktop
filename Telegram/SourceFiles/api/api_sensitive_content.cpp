@@ -49,9 +49,14 @@ void SensitiveContent::reload(bool force) {
 			_enabled = enabled;
 			_canChange = canChange;
 		}
+		const auto wasLoaded = _loaded;
 		if (!_loaded) {
 			_loaded = true;
 			_loadedChanged.fire({});
+		}
+		if (!wasLoaded && canChange && !enabled) {
+			update(true);
+			return;
 		}
 		if (base::take(_appConfigReloadForce) || changed) {
 			_appConfigReloadTimer.callOnce(kRefreshAppConfigTimeout);

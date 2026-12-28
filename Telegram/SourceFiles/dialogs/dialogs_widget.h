@@ -180,7 +180,7 @@ private:
 	void completeHashtag(QString tag);
 	void requestPublicPosts(bool fromStart);
 	void requestMessages(bool fromStart);
-	void startRestrictedSearch();
+	void startRestrictedSearch(const base::flat_set<PeerId> &skip);
 	void requestNextRestrictedPeer(int generation);
 	void requestRestrictedPeer(PeerData *peer, int generation);
 	[[nodiscard]] not_null<SearchProcessState*> currentSearchProcess();

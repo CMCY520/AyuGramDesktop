@@ -252,6 +252,7 @@ ApiWrap::ApiWrap(not_null<Main::Session*> session)
 		}, _session->lifetime());
 
 		_reactionsNotifySettings->reload();
+		_sensitiveContent->preload();
 		setupSupportMode();
 	});
 }

@@ -3819,7 +3819,7 @@ namespace {
 
 } // namespace
 
-void Widget::startRestrictedSearch() {
+void Widget::startRestrictedSearch(const base::flat_set<PeerId> &skip) {
 	if (_searchState.tab != ChatSearchTab::MyMessages
 		|| _searchState.inChat
 		|| _searchState.fromPeer
@@ -3840,12 +3840,14 @@ void Widget::startRestrictedSearch() {
 	_restrictedPeers.clear();
 	_restrictedIndex = 0;
 
-	constexpr auto kMaxRestricted = 24;
+	constexpr auto kMaxRestricted = 64;
 	auto added = base::flat_set<PeerId>();
 	const auto settings = &AyuSettings::getInstance();
-	const auto add = [&](PeerData *peer) {
+	const auto add = [&](PeerData *peer, bool requireRestricted) {
 		if (!peer
+			|| !peer->isLoaded()
 			|| _restrictedPeers.size() >= kMaxRestricted
+			|| skip.contains(peer->id)
 			|| !RestrictedCandidateFits(peer, _searchState.filter)) {
 			return;
 		}
@@ -3854,7 +3856,8 @@ void Widget::startRestrictedSearch() {
 			|| peer->hasSensitiveContent()
 			|| peer->isScam()
 			|| peer->isFake();
-		if (restricted && added.emplace(peer->id).second) {
+		if ((!requireRestricted || restricted)
+			&& added.emplace(peer->id).second) {
 			_restrictedPeers.push_back(peer->id);
 		}
 	};
@@ -3864,15 +3867,31 @@ void Widget::startRestrictedSearch() {
 		}
 		if (const auto peer = session().data().peerLoaded(
 				PeerId(PeerIdHelper{ static_cast<uint64>(rawId) }))) {
-			add(peer);
+			add(peer, false);
 		}
 	}
+	session().data().enumerateBroadcasts([&](not_null<ChannelData*> channel) {
+		add(channel.get(), true);
+	});
+	session().data().enumerateGroups([&](not_null<PeerData*> peer) {
+		add(peer.get(), true);
+	});
 	for (const auto &row : session().data().chatsList()->indexed()->all()) {
 		if (_restrictedPeers.size() >= kMaxRestricted) {
 			break;
 		}
 		if (const auto history = row->history()) {
-			add(history->peer.get());
+			add(history->peer.get(), false);
+		}
+	}
+	if (const auto folder = session().data().folderLoaded(Data::Folder::kId)) {
+		for (const auto &row : folder->chatsList()->indexed()->all()) {
+			if (_restrictedPeers.size() >= kMaxRestricted) {
+				break;
+			}
+			if (const auto history = row->history()) {
+				add(history->peer.get(), false);
+			}
 		}
 	}
 	if (!_restrictedPeers.empty()) {
@@ -4063,7 +4082,11 @@ void Widget::searchReceived(
 	});
 	_inner->searchReceived(messages, inject, type, fullCount);
 	if (type.start && !type.posts && !type.migrated) {
-		startRestrictedSearch();
+		auto skip = base::flat_set<PeerId>();
+		for (const auto &item : messages) {
+			skip.emplace(item->history()->peer->id);
+		}
+		startRestrictedSearch(skip);
 	}
 
 	process->requestId = 0;
